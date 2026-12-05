@@ -157,6 +157,9 @@ func (p *Proxy) MarshalJSON() ([]byte, error) {
 	mapping["routing-mark"] = proxyInfo.RoutingMark
 	mapping["provider-name"] = proxyInfo.ProviderName
 	mapping["dialer-proxy"] = proxyInfo.DialerProxy
+	if meta := lookupNodeMetadata(p.Name()); meta != nil {
+		mapping["metadata"] = meta
+	}
 
 	return json.Marshal(mapping)
 }
