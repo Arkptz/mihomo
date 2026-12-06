@@ -100,6 +100,10 @@ func (u *URLTest) healthCheck() {
 	u.fastSingle.Reset()
 }
 
+func isLowPriorityTransport(t C.AdapterType) bool {
+	return t == C.Hysteria || t == C.Hysteria2 || t == C.Tuic
+}
+
 func (u *URLTest) fast(touch bool) C.Proxy {
 	elm, _, shared := u.fastSingle.Do(func() (C.Proxy, error) {
 		proxies := u.GetProxies(touch)
@@ -115,11 +119,13 @@ func (u *URLTest) fast(touch bool) C.Proxy {
 			}
 		}
 
-		fast := proxies[0]
-		minDelay := fast.LastDelayForTestUrl(u.testUrl)
 		fastNotExist := true
+		var bestPrimary C.Proxy
+		var minPrimaryDelay uint16
+		var bestFallback C.Proxy
+		var minFallbackDelay uint16
 
-		for _, proxy := range proxies[1:] {
+		for _, proxy := range proxies {
 			if u.fastNode != nil && proxy.Name() == u.fastNode.Name() {
 				fastNotExist = false
 			}
@@ -129,15 +135,29 @@ func (u *URLTest) fast(touch bool) C.Proxy {
 			}
 
 			delay := proxy.LastDelayForTestUrl(u.testUrl)
-			if delay < minDelay {
-				fast = proxy
-				minDelay = delay
+			if isLowPriorityTransport(proxy.Type()) {
+				if bestFallback == nil || delay < minFallbackDelay {
+					bestFallback = proxy
+					minFallbackDelay = delay
+				}
+			} else {
+				if bestPrimary == nil || delay < minPrimaryDelay {
+					bestPrimary = proxy
+					minPrimaryDelay = delay
+				}
 			}
-
 		}
-		// tolerance
-		if u.fastNode == nil || fastNotExist || !u.fastNode.AliveForTestUrl(u.testUrl) || u.fastNode.LastDelayForTestUrl(u.testUrl) > fast.LastDelayForTestUrl(u.testUrl)+u.tolerance {
-			u.fastNode = fast
+
+		if bestPrimary != nil {
+			if u.fastNode == nil || fastNotExist || !u.fastNode.AliveForTestUrl(u.testUrl) || isLowPriorityTransport(u.fastNode.Type()) || u.fastNode.LastDelayForTestUrl(u.testUrl) > minPrimaryDelay+u.tolerance {
+				u.fastNode = bestPrimary
+			}
+		} else if bestFallback != nil {
+			if u.fastNode == nil || fastNotExist || !u.fastNode.AliveForTestUrl(u.testUrl) || u.fastNode.LastDelayForTestUrl(u.testUrl) > minFallbackDelay+u.tolerance {
+				u.fastNode = bestFallback
+			}
+		} else {
+			u.fastNode = proxies[0]
 		}
 		return u.fastNode, nil
 	})
@@ -189,6 +209,9 @@ func (u *URLTest) Proxies() []C.Proxy {
 }
 
 func (u *URLTest) URLTest(ctx context.Context, url string, expectedStatus utils.IntRanges[uint16]) (map[string]uint16, error) {
+	if len(expectedStatus) == 0 && u.expectedStatus != "" && u.expectedStatus != "*" {
+		expectedStatus, _ = utils.NewUnsignedRanges[uint16](u.expectedStatus)
+	}
 	return u.GroupBase.URLTest(ctx, u.testUrl, expectedStatus)
 }
 

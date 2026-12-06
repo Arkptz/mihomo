@@ -104,19 +104,26 @@ func (f *Fallback) Unwrap(metadata *C.Metadata, touch bool) C.Proxy {
 
 func (f *Fallback) findAliveProxy(touch bool) C.Proxy {
 	proxies := f.GetProxies(touch)
-	for _, proxy := range proxies {
-		if len(f.selected) == 0 {
-			if proxy.AliveForTestUrl(f.testUrl) {
-				return proxy
-			}
-		} else {
+	if len(f.selected) > 0 {
+		for _, proxy := range proxies {
 			if proxy.Name() == f.selected {
 				if proxy.AliveForTestUrl(f.testUrl) {
 					return proxy
-				} else {
-					f.selected = ""
 				}
+				f.selected = ""
+				break
 			}
+		}
+	}
+
+	for _, proxy := range proxies {
+		if !isLowPriorityTransport(proxy.Type()) && proxy.AliveForTestUrl(f.testUrl) {
+			return proxy
+		}
+	}
+	for _, proxy := range proxies {
+		if isLowPriorityTransport(proxy.Type()) && proxy.AliveForTestUrl(f.testUrl) {
+			return proxy
 		}
 	}
 
@@ -157,6 +164,16 @@ func (f *Fallback) Providers() []P.ProxyProvider {
 
 func (f *Fallback) Proxies() []C.Proxy {
 	return f.GetProxies(false)
+}
+
+func (f *Fallback) URLTest(ctx context.Context, url string, expectedStatus utils.IntRanges[uint16]) (map[string]uint16, error) {
+	if url == "" {
+		url = f.testUrl
+	}
+	if len(expectedStatus) == 0 && f.expectedStatus != "" && f.expectedStatus != "*" {
+		expectedStatus, _ = utils.NewUnsignedRanges[uint16](f.expectedStatus)
+	}
+	return f.GroupBase.URLTest(ctx, url, expectedStatus)
 }
 
 func NewFallback(option GroupCommonOption, fallbackOption FallbackOption, emptyFallback C.Proxy, providers []P.ProxyProvider) (*Fallback, error) {
